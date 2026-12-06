@@ -2,6 +2,7 @@
 from io import BytesIO
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tarfile
@@ -9,9 +10,11 @@ import tempfile
 
 import onn2026 as o
 
-HELP = ("Use compatible erofs-utils tools (1.7.1 tested). Older packages may lack "
-        "directory extraction or tar input. See docs/HOST_TOOLS.md for upgrade "
-        "instructions, then resume with the existing work folder.")
+SUPPORTED_VERSION = "1.7.1"
+HELP = ("Install erofs-utils 1.7.1 exactly. It is the only supported version; older "
+        "and newer releases can produce an incompatible temporary root image. See "
+        "docs/HOST_TOOLS.md for installation instructions, then resume with the "
+        "existing work folder.")
 
 
 def run_probe(argv, description):
@@ -25,18 +28,40 @@ def run_probe(argv, description):
               f"(exit {result.returncode}):\n{result.stdout[-4096:].strip()}\n{HELP}")
 
 
-def check_erofs_tools(mkfs_erofs, fsck_erofs):
-    """Build and extract a tiny compressed tar image with the actual DSU flags.
+def require_version(path, program):
+    """Require the exact erofs-utils release used for the verified DSU builds."""
+    try:
+        result = subprocess.run([path, "-V"], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, errors="replace", timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise o.Stop(f"EROFS host check could not read the version from {path}: {error}.\n{HELP}") from error
+    match = re.search(rf"(?m)^{re.escape(program)}[ \t]+(\S+)[ \t]*$", result.stdout)
+    output = result.stdout[-4096:].strip() or "(no version output)"
+    o.require(match,
+              f"EROFS host check could not determine the version of {path} from `{path} -V`:\n"
+              f"{output}\n{HELP}")
+    version = match.group(1)
+    o.require(version == SUPPORTED_VERSION,
+              f"Unsupported EROFS tool version: {path} reports {program} {version}.\n"
+              f"erofs-utils {SUPPORTED_VERSION} is the only supported version. Other versions "
+              "can build an incompatible temporary Android image and cause the root installation "
+              f"to fail.\n{HELP}")
 
-    Test capabilities rather than version strings: distributions can backport
-    features, and mkfs.erofs and fsck.erofs can come from different installations.
-    The short probe limit does not change the full build's 15-minute deadline.
+
+def check_erofs_tools(mkfs_erofs, fsck_erofs):
+    """Require 1.7.1, then build and extract an image with the actual DSU flags.
+
+    Both binaries are checked because custom paths can select different installations.
+    The round-trip probe remains as a feature and linkage check. Its short limit does
+    not change the full build's 15-minute deadline.
     """
     resolved = []
     for tool in (mkfs_erofs, fsck_erofs):
         path = shutil.which(tool)
         o.require(path, f"EROFS tool is missing or not executable: {tool}.\n{HELP}")
         resolved.append(path)
+    require_version(resolved[0], "mkfs.erofs")
+    require_version(resolved[1], "fsck.erofs")
     with tempfile.TemporaryDirectory(prefix="onn26-erofs-check-") as directory:
         root = Path(directory)
         archive, image, extracted = root / "probe.tar", root / "probe.erofs", root / "extracted"

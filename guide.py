@@ -61,7 +61,9 @@ def host_setup(args, ui):
               "This release needs an x86-64 Linux computer.")
     missing = [name for name in ("ip", args.mkfs_erofs, args.fsck_erofs, args.secilc) if not shutil.which(name)]
     o.require(not missing, "Install these computer tools before continuing: " + ", ".join(missing) +
-              ". On Debian/Ubuntu: sudo apt-get install adb iproute2 erofs-utils secilc")
+              ". erofs-utils 1.7.1 is the only supported EROFS version; follow "
+              "docs/HOST_TOOLS.md to install it exactly. On Debian/Ubuntu, the other "
+              "packages are available with: sudo apt-get install adb iproute2 secilc")
     check_erofs_tools(args.mkfs_erofs, args.fsck_erofs)
     ndk = find_ndk(args.ndk)
     if ndk is None:

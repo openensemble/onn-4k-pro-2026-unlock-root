@@ -136,6 +136,7 @@
             <li>The supported onn firmware, at least <strong>8 GiB free</strong>, a TV, its remote and steady power.</li>
             <li>Your computer and onn on the <strong>same network</strong>.</li>
             <li>Android NDK <strong>28.2.13676358</strong>, installed through Android SDK Manager.</li>
+            <li><code>erofs-utils</code> <strong>exactly 1.7.1</strong>. It is the only supported EROFS version; the installer rejects older and newer releases.</li>
           </ul>
           <p>The guide finds the NDK or asks for its folder. It explains how to enable Developer mode, USB debugging and Wi-Fi debugging, including after the unlock reset.</p>
           <p>Enter the onn’s IP address the first time. Give it any name you like; its hardware serial keeps the correct unit selected.</p>
@@ -151,7 +152,7 @@
 cd onn-4k-pro-2026-unlock-root
 python3 onn2026.py</code></pre>
           </div>
-          <p class="command-note">Run these commands on your Linux computer. The script manages unlocking, root installation, verification and disabling automatic system updates.</p>
+          <p class="command-note">Run these commands on your Linux computer. The distribution package must report erofs-utils 1.7.1; otherwise, use the <a href="https://github.com/openensemble/onn-4k-pro-2026-unlock-root/blob/main/docs/HOST_TOOLS.md">exact 1.7.1 installation instructions</a>. The script rejects all other EROFS versions before building an image. It manages unlocking, root installation, verification and disabling automatic system updates.</p>
         </div>
       </div>
     </section>

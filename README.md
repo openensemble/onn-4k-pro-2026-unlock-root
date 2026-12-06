@@ -101,7 +101,7 @@ A stock backup does not guarantee recovery. Read the [recovery details](docs/REC
 - The onn connected to a TV you can watch, its remote, and a steady power supply.
 - The computer and onn on the same trusted network.
 - Android platform-tools, Android NDK **28.2.13676358**, `erofs-utils`
-  with directory extraction and compressed tar input (**1.7.1** tested), and `secilc`.
+  **exactly 1.7.1**, and `secilc`. **1.7.1 is the only supported EROFS version.**
 
 On Debian/Ubuntu, install the host packages with:
 
@@ -109,9 +109,13 @@ On Debian/Ubuntu, install the host packages with:
 sudo apt-get install git python3 adb iproute2 erofs-utils secilc
 ```
 
-Some distributions supply older `erofs-utils` packages. The guide tests a small
-build and extraction before unlocking. If that check fails, follow the
-[host-tool upgrade instructions](docs/HOST_TOOLS.md).
+That package command is sufficient only when `fsck.erofs -V` reports **1.7.1**.
+Some distributions supply an older or newer release. The guide checks both
+`mkfs.erofs` and `fsck.erofs` and rejects every version except 1.7.1 before it
+builds an image or changes the onn. Other releases can build an incompatible
+temporary Android image and cause the root installation to fail. Follow the
+[exact 1.7.1 installation instructions](docs/HOST_TOOLS.md) if your package is
+not version 1.7.1.
 
 Install NDK **28.2.13676358** through Android SDK Manager. From the command line, run
 
@@ -312,9 +316,10 @@ For a tool failure, the error gives its exit code and the combined
 `dsu-build/` directory contains the tool's detailed output. Existing timeout
 receipts from older versions remain available for diagnosis.
 
-If `fsck.erofs` reports that `--extract` does not allow an argument, its version
-cannot extract files into a directory. Upgrade the computer's EROFS tools using
-[these instructions](docs/HOST_TOOLS.md), then resume the guide.
+If the host check rejects the EROFS version, or `fsck.erofs` reports that
+`--extract` does not allow an argument, install **erofs-utils 1.7.1 exactly**
+using [these instructions](docs/HOST_TOOLS.md), then resume the guide. Older and
+newer versions are not supported.
 
 ## Collect a slot-A diagnostic report
 
