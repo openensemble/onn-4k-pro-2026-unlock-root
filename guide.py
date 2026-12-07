@@ -132,7 +132,7 @@ class Backend:
         if phase == "host":
             return host_setup(self.args, self.ui)
         if phase in ("baseline", "unlocked_check"):
-            o.require_original_firmware(device.identify())
+            o.require_original_firmware(device)
             result = o.status(device)
             if flow.state(device) != "normal":
                 raise TemporarySystemPresent("The onn already has a temporary Android installation. " + dsu_recovery.HINT)
@@ -180,7 +180,7 @@ class Backend:
             return flow.install_root(device, args)
         if phase == "normal_check":
             patch, _ = flow.patch_receipt(device, args.patch_result)
-            o.require_original_firmware(device.identify(unlocked=True))
+            o.require_original_firmware(device, unlocked=True)
             boot = device.boot_id()
             o.require(boot != values["install"]["boot_id"] and flow.state(device) == "installed\ndisabled"
                       and device.text("original-android", "settings", "get", "secure", "android_id") == patch["android_id"],

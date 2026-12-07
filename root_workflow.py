@@ -45,7 +45,7 @@ def state(device):
 
 
 def automatic_updates(device, args):
-    o.require_original_firmware(device.identify(unlocked=True))
+    o.require_original_firmware(device, unlocked=True)
     o.require(state(device) in ("normal", "installed\ndisabled"), "Change the original Android setting, not a DSU guest")
     boot = device.boot_id()
     key = "ota_disable_automatic_update"
@@ -102,11 +102,11 @@ def reboot_verified(device, kind, proof):
     o.require(isinstance(proof, dict) and isinstance(proof.get("boot_id"), str)
               and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", proof["boot_id"]),
               "The completed step has no valid boot record; no restart")
-    props = device.identify(unlocked=kind == "install")
     if kind == "install":
+        device.identify(unlocked=True)
         o.require_dsu_support(device.binding)
     else:
-        o.require_original_firmware(props)
+        o.require_original_firmware(device)
     o.require(proof.get("binding") == device.binding, "Restart proof belongs to another onn, build, or slot")
     boot = device.boot_id()
     if kind == "unlock":
@@ -136,11 +136,11 @@ def reboot_verified(device, kind, proof):
         # A user may already have restarted while the guide was closed.
         device.identify(unlocked=True)
         if kind == "install":
-            o.require_original_firmware(device.identify(unlocked=True))
             o.require(state(device) == "installed\ndisabled"
                       and device.text("returned-android-before-reboot", "settings", "get", "secure", "android_id")
                       == proof["original_android_id"],
                       "The original Android has not returned; no additional restart")
+            o.require_original_firmware(device, unlocked=True)
         o.require(device.boot_id() == boot, "Boot changed during the restart check")
         result = {**record, "reboot_requests": 0, "already_rebooted": True}
     else:
@@ -240,7 +240,7 @@ def stage_dsu(device, args):
                   "Stock single-use return was not demonstrated")
         o.require(rehearsal["build_sha256"] == o.digest(args.build), "Rehearsal used another DSU build")
         o.require(current == "installed\ndisabled", "Expected the disabled rehearsal DSU")
-    o.require_original_firmware(device.identify(unlocked=True))
+    o.require_original_firmware(device, unlocked=True)
     boot = device.boot_id()
     android_id = o.read_android_id(device, "original-android-id")
     if args.kind == "root":
@@ -319,7 +319,7 @@ def dsu_status(device, args):
 def boot_dsu(device, args):
     stage = read(args.stage)
     bound(device, stage)
-    o.require_original_firmware(device.identify(unlocked=True))
+    o.require_original_firmware(device, unlocked=True)
     dsu_recovery.check_stage(device, stage)
     installed = read(args.stage.parent / "installed.json")
     o.require(installed.get("installed_disabled_verified") is True and
@@ -353,7 +353,7 @@ def stock_return(device, args):
     o.require(boot_request["stage_sha256"] == o.digest(args.stage), "Missing bound DSU boot request")
     boot = device.boot_id()
     o.require(boot != stage["boot_id"] and state(device) == "installed\ndisabled", "No demonstrated stock return")
-    o.require_original_firmware(device.identify(unlocked=True))
+    o.require_original_firmware(device, unlocked=True)
     android_id = device.text("returned-android-id", "settings", "get", "secure", "android_id")
     o.require(android_id == stage["android_id"], "This is not the original Android installation")
     result = {"at": o.now(), "binding": device.binding, "boot_id": boot, "android_id": android_id,
@@ -515,7 +515,7 @@ def install_root(device, args):
 def verify_root(device, args):
     method = getattr(args, "method", "dsu")
     patch, _ = patch_receipt(device, args.patch_result, method)
-    o.require_original_firmware(device.identify(unlocked=True))
+    o.require_original_firmware(device, unlocked=True)
     boot = device.boot_id()
     o.require(boot != patch["boot_id"], "No reboot after image preparation")
     aid = device.text("original-installation", "settings", "get", "secure", "android_id")
@@ -543,7 +543,7 @@ def verify_root(device, args):
               "30.7:MAGISK:R" in lines and "30700" in lines and "Enforcing" in lines and
               patch["patched_image"]["sha256"] + "  " + partition in lines and
               "MAGISK_ENVIRONMENT_COMPLETE" in lines, "Permanent root/environment verification failed" + receipts)
-    o.require_original_firmware(device.identify(unlocked=True))
+    o.require_original_firmware(device, unlocked=True)
     o.require(device.boot_id() == boot and state(device) == current,
               "Device boot or DSU state changed during root verification")
     report = {"at": o.now(), "binding": device.binding, "boot_id": boot, "android_id": aid,

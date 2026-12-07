@@ -592,3 +592,32 @@ zero-exit activity errors, full/partial command output and unexpected exceptions
 The full suite log is retained locally in ignored
 `work/issue6-tests-20261117.log`. No physical device was contacted or changed;
 this validation does not establish the cause of the reporter's installation issue.
+
+## Canada/ROW 14743720 DSU identity — December 7, 2026
+
+A second Canadian build, `URO3.251229.011 / 14743720` with bootloader
+`01.01.260112.114954`, is now a pinned ROW variant. Both ROW builds report the
+same DSU guest fingerprint
+(`onn/jarvis2_row/jarvis2:14/URO3.260203.035.A1/15640252:user/release-keys`), so
+profile selection requires the exact fingerprint **and** the matching
+`ro.bootloader`. The earlier selection loop could match the wrong ROW variant.
+
+`ro.gsid.image_running` was not visible on the 14743720 DSU guest used for this
+fix, so a missing value there is not a failed boot. Profile matching no longer
+relies on it. DSU state is read with `gsi_tool status`, which original-firmware
+operations check when the native and guest fingerprints could otherwise be
+confused. The root-only helper (`native/dsu_console.c`) and flash template
+(`native/flash_init_boot.sh.in`) replace that property with
+`/metadata/gsi/dsu/booted == 1`, keeping the `install_status=disabled` and
+`one_shot_boot=1` single-use guards. A new `tests/test_dsu_helper.py` compiles
+the helper against host stubs that expose no `ro.gsid.*` property and checks
+each marker refusal.
+
+Hardware: on December 7, 2026, the device owner completed the network DSU
+workflow on slot A of a 14743720 unit, including the unlock, confirming the
+`booted` marker guard on that firmware. US 15640252 and ROW 15016191 have not
+yet been checked with the new marker on hardware.
+
+Validation: the full Python suite passed with the pinned Python 3.15.2
+interpreter and erofs-utils 1.7.1, including both ROW builds on both slots and
+the unchanged US workflow. No live device was contacted in this environment.

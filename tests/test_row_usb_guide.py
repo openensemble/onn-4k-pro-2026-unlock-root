@@ -41,10 +41,11 @@ class CanadianUsbGuideTests(unittest.TestCase):
         self.prompts.append(prompt)
         return ""
 
-    def setup_guide(self, slot="_a", locked=False):
-        directory = self.work / slot
-        directory.mkdir(exist_ok=True)
-        binding = o.validate_identity(props(slot))
+    def setup_guide(self, slot="_a", locked=False, profile=None):
+        profile = profile or o.PROFILE["variants"]["jarvis2-row-15016191"]
+        directory = self.work / profile["id"] / slot
+        directory.mkdir(parents=True, exist_ok=True)
+        binding = o.validate_identity(props(slot, profile))
         self.record = {"schema": connection.SCHEMA, "binding": binding,
                        "name": "Canadian fixture", "target": "192.0.2.71:5555"}
         self.selected = directory / "connection.json"
@@ -60,24 +61,25 @@ class CanadianUsbGuideTests(unittest.TestCase):
         return usb.UsbGuide(self.path, state, self.backend, self.ui)
 
     def test_locked_both_slots_complete_without_any_dsu_or_automatic_usb_flash(self):
-        for slot in ("_a", "_b"):
-            with self.subTest(slot=slot):
-                walk = self.setup_guide(slot, locked=True)
-                legacy = self.path.with_name("guide.json")
-                legacy.write_text('keep earlier DSU evidence\n')
-                walk.run()
-                self.assertEqual(walk.state["phase"], "complete")
-                for step in ("unlock", "unlock_reboot", "fetch", "patch", "flash_consent", "verify"):
-                    self.assertEqual(self.backend.count(step), 1, step)
-                for step in ("build", "stock_stage", "stock_boot", "root_stage", "root_boot", "install", "install_reboot", "cleanup"):
-                    self.assertEqual(self.backend.count(step), 0, step)
-                self.assertEqual(legacy.read_text(), 'keep earlier DSU evidence\n')
-                self.assertTrue(walk.state["consent"]["usb_reported_method_risk"])
-                self.assertTrue(walk.state["results"]["verify"]["root_verified"])
-                text = "\n".join(self.messages)
-                self.assertIn("kushmint", text)
-                self.assertIn("not independently tested", text)
-                self.assertIn("factory reset in Android Recovery", text)
+        for profile in o.PROFILE["variants"].values():
+            for slot in ("_a", "_b"):
+                with self.subTest(profile=profile["id"], slot=slot):
+                    walk = self.setup_guide(slot, locked=True, profile=profile)
+                    legacy = self.path.with_name("guide.json")
+                    legacy.write_text('keep earlier DSU evidence\n')
+                    walk.run()
+                    self.assertEqual(walk.state["phase"], "complete")
+                    for step in ("unlock", "unlock_reboot", "fetch", "patch", "flash_consent", "verify"):
+                        self.assertEqual(self.backend.count(step), 1, step)
+                    for step in ("build", "stock_stage", "stock_boot", "root_stage", "root_boot", "install", "install_reboot", "cleanup"):
+                        self.assertEqual(self.backend.count(step), 0, step)
+                    self.assertEqual(legacy.read_text(), 'keep earlier DSU evidence\n')
+                    self.assertTrue(walk.state["consent"]["usb_reported_method_risk"])
+                    self.assertTrue(walk.state["results"]["verify"]["root_verified"])
+                    text = "\n".join(self.messages)
+                    self.assertIn("kushmint", text)
+                    self.assertIn("not independently tested", text)
+                    self.assertIn("factory reset in Android Recovery", text)
 
     def test_unlocked_units_skip_unlock_reboot_and_reset(self):
         walk = self.setup_guide()
@@ -197,7 +199,7 @@ class CanadianUsbGuideTests(unittest.TestCase):
         self.assertEqual(self.messages, [])
 
     def test_main_guide_dispatches_only_canadian_profile_to_usb_menu(self):
-        for profile in (o.PROFILE, o.PROFILE["variants"]["jarvis2-row-15016191"]):
+        for profile in (o.PROFILE, *o.PROFILE["variants"].values()):
             binding = o.validate_identity(props("_a", profile))
             selected = self.work / (profile["id"] + ".json")
             o.save(selected, {"schema": connection.SCHEMA, "binding": binding, "target": "192.0.2.71:5555"})

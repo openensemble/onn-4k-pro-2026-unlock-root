@@ -62,7 +62,7 @@ class Backend(guide.Backend):
                           "Free at least 2 GiB on the computer for the OTA, Magisk and receipts")
             return {"fastboot": fastboot, "dsu_tools_required": False}
         if phase in ("baseline", "unlocked_check"):
-            o.require_original_firmware(device.identify())
+            o.require_original_firmware(device)
             result = o.status(device)
             o.require(flow.state(device) in ("normal", "installed\ndisabled"),
                       "Return to the original Android with DSU disabled before USB preparation")

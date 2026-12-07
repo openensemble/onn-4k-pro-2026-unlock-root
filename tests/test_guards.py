@@ -37,6 +37,11 @@ class FakeDevice:
     def boot_id(self):
         return BOOT
 
+    def text(self, label, *args, **kwargs):
+        if args == ('gsi_tool', 'status'):
+            return 'normal'
+        raise AssertionError((label, args))
+
     def push_checked(self, source, remote):
         self.calls.append(('push', str(source), remote))
 

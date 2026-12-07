@@ -96,12 +96,20 @@ def parse_lock_state(text):
 
 
 def active_profile(binding):
-    """Keep the native identity; recognize only a pinned guest on a running DSU."""
+    """Keep the native identity; recognize only a pinned guest by build and bootloader.
+
+    ``ro.gsid.image_running`` is not relied on: it was not visible on the
+    14743720 DSU guest used for this fix. Running DSU state is checked separately
+    with ``gsi_tool status`` and, inside the root helper, with the root-only
+    ``/metadata/gsi/dsu/booted`` marker.
+    """
     for profile in (PROFILE, *PROFILE.get("variants", {}).values()):
         if binding.get("ro.build.fingerprint") == profile["fingerprint"]:
             return profile
-        if (profile.get("dsu_fingerprint") and binding.get("ro.gsid.image_running") == "1"
-                and binding.get("ro.build.fingerprint") == profile["dsu_fingerprint"]):
+    for profile in (PROFILE, *PROFILE.get("variants", {}).values()):
+        if (profile.get("dsu_fingerprint")
+                and binding.get("ro.build.fingerprint") == profile["dsu_fingerprint"]
+                and binding.get("ro.bootloader") == profile["bootloader"]):
             return profile
     raise Stop("Unsupported or changed device: ro.build.fingerprint")
 
@@ -127,11 +135,27 @@ def dsu_source_profile(binding):
     return PROFILE
 
 
-def require_original_firmware(props):
+def require_original_firmware(device, unlocked=False):
+    """Reject a running or enabled temporary system before original-firmware work.
+
+    The US profile shares its fingerprint between native Android and its DSU
+    guest, so firmware identity alone cannot prove this is the original system.
+    ``gsi_tool status`` is readable from adb shell and is authoritative here.
+    """
+    props = device.identify(unlocked=unlocked)
     profile = active_profile(props)
-    require(props.get("ro.build.fingerprint") == profile["fingerprint"]
-            and props.get("ro.gsid.image_running") != "1",
+    require(props.get("ro.build.fingerprint") == profile["fingerprint"],
             "Return to the original Android firmware before this operation")
+    # A distinct guest fingerprint already proves the original firmware. Profiles
+    # that reuse the native fingerprint as their DSU fingerprint need a runtime
+    # check, because `gsi_tool status` is the shell-visible DSU state proof.
+    ambiguous = any(other.get("dsu_fingerprint", other["fingerprint"]) == profile["fingerprint"]
+                    for other in (PROFILE, *PROFILE.get("variants", {}).values()))
+    if ambiguous:
+        current = device.text("original-firmware-dsu-state", "gsi_tool", "status")
+        require(current in ("normal", "installed\ndisabled"),
+                "Return to the original Android with the temporary system disabled before this operation")
+    return props
 
 
 def patch_source_profile(binding, method="dsu"):
@@ -184,7 +208,7 @@ def validate_identity(props, unlocked=False):
         require(all(props.get(k) == v for k, v in UNLOCKED.items()),
                 "Post-reboot Android unlock properties are not proved")
         require(props.get("sys.boot_completed") == "1", "Android boot is incomplete")
-    # active_profile already checked the exact observed fingerprint and DSU flag.
+    # active_profile already checked the exact observed fingerprint and bootloader.
     # Receipts keep the native firmware identity across both temporary boots.
     return {**{key: props[key] for key in IDENTITY}, "ro.build.fingerprint": profile["fingerprint"]}
 
@@ -310,8 +334,7 @@ def unlock(device, accepted):
     require(accepted, "Unlocking requires a factory reset in Android Recovery after the unlock reboot, "
             "erasing all user apps, accounts, settings and other local data. "
             "Read the instructions and supply --accept-data-loss.")
-    props = device.identify()
-    require_original_firmware(props)
+    props = require_original_firmware(device)
     profile = active_profile(props)
     state, boot = lock_state(device)
     if state == 0:
@@ -455,8 +478,7 @@ def read_android_id(device, label):
 
 
 def prepare_root(device, stock, apk, method="dsu"):
-    props = device.identify(unlocked=True)
-    require_original_firmware(props)
+    props = require_original_firmware(device, unlocked=True)
     source = patch_source_profile(props, method)
     foreign_source = source["id"] != active_profile(props)["id"]
     if method == "usb-fastboot":

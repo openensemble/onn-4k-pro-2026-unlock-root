@@ -35,6 +35,8 @@ class Device:
 
     def text(self, label, *args, **kwargs):
         self.calls.append((label, args))
+        if args == ("gsi_tool", "status"):
+            return "normal"
         assert args == ("settings", "get", "secure", "android_id")
         return self.android_id
 

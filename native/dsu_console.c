@@ -11,6 +11,16 @@
 #include <unistd.h>
 #include "onn26_binding.h"
 
+#ifndef ONN26_DSU_BOOTED
+#define ONN26_DSU_BOOTED "/metadata/gsi/dsu/booted"
+#endif
+#ifndef ONN26_DSU_INSTALL_STATUS
+#define ONN26_DSU_INSTALL_STATUS "/metadata/gsi/dsu/install_status"
+#endif
+#ifndef ONN26_DSU_ONE_SHOT_BOOT
+#define ONN26_DSU_ONE_SHOT_BOOT "/metadata/gsi/dsu/one_shot_boot"
+#endif
+
 static void fail(const char *why) { fprintf(stderr, "onn26-su: %s\n", why); exit(1); }
 static void fail_errno(const char *op) { fprintf(stderr, "onn26-su: %s: %s\n", op, strerror(errno)); exit(1); }
 
@@ -19,13 +29,13 @@ static void property(const char *key, const char *expected) {
     if (__system_property_get(key, value) <= 0 || strcmp(value, expected)) fail(key);
 }
 
-static void metadata(const char *path, const char *expected) {
+static void metadata(const char *path, const char *expected, const char *why) {
     char value[64] = {0};
     int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) fail(path);
     ssize_t size = read(fd, value, sizeof(value)-1);
     close(fd);
-    if (size < 0 || strcmp(value, expected)) fail("DSU is not durably disabled/single-use");
+    if (size < 0 || strcmp(value, expected)) fail(why);
 }
 
 int main(int argc, char **argv) {
@@ -37,9 +47,9 @@ int main(int argc, char **argv) {
     property("ro.bootloader", ONN26_BOOTLOADER);
     property("ro.boot.slot_suffix", ONN26_SLOT);
     property("ro.boot.flash.locked", "0");
-    property("ro.gsid.image_running", "1");
-    metadata("/metadata/gsi/dsu/install_status", "disabled");
-    metadata("/metadata/gsi/dsu/one_shot_boot", "1");
+    metadata(ONN26_DSU_BOOTED, "1", "DSU is not running");
+    metadata(ONN26_DSU_INSTALL_STATUS, "disabled", "DSU is not durably disabled");
+    metadata(ONN26_DSU_ONE_SHOT_BOOT, "1", "single-use DSU required");
     if (setgroups(0, NULL)) fail_errno("setgroups");
     if (setresgid(0, 0, 0)) fail_errno("setresgid");
     if (setresuid(0, 0, 0)) fail_errno("setresuid");

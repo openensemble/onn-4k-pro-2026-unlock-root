@@ -97,9 +97,9 @@ REPEATABLE = {"host", "baseline", "unlocked_check", "fetch", "build", "stock_wai
               "stock_return", "root_ready", "normal_check", "verify", "updates_check"}
 PREVIEW = """2026 onn unlock and root guide
 
-The supported US firmware (15640252) and Canadian firmware (15016191) may run on
-active slot A or B. The guide keeps that slot throughout. US slot A and Canadian
-slot A have community reports; US slot B has measured hardware verification.
+The supported US firmware (15640252) and Canadian firmware (15016191 or 14743720)
+may run on active slot A or B. The guide keeps that slot throughout. US slot A and
+Canadian slot A have hardware reports; US slot B has measured hardware verification.
 
 1. Enable Developer mode, USB debugging and Wi-Fi/network debugging, then choose your onn.
 2. Read and accept the factory-reset, data-loss and bricking warning.
