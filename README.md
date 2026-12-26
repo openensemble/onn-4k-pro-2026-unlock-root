@@ -29,8 +29,10 @@ A USB data cable or USB drive is not required.
 a Canadian-only menu for **network DSU rooting, USB rooting or status**.
 Contributor kushmint reports successful network DSU root on Canadian slot A in
 [issue #5](https://github.com/openensemble/onn-4k-pro-2026-unlock-root/issues/5),
-following the earlier USB result. We have not independently tested either
-Canadian method on hardware; slot B has no separate Canadian hardware report.
+following the earlier USB result. The device owner also completed the network
+DSU workflow, including unlock, on 14743720 slot A on December 7, 2026. The
+15016191 methods have not been independently tested; slot B has no separate
+Canadian hardware report.
 The network guide uses the pinned US OTA as its temporary-system and patch
 source, patches on the selected onn, and saves its current `init_boot` before
 flashing. That snapshot is not verified factory stock. Read and accept the
@@ -58,9 +60,9 @@ custom startup script was used.
 
 This is support for that **exact build**, not every Android 14 firmware.
 Other builds and Android versions are outside the guided root profile. The
-separate ROW profile supports Canadian build 15016191 as described above. The older 2024
-`jarvis` uses a different project. The script checks these values and stops on a
-mismatch. Do not edit the profiles to bypass a mismatch.
+separate ROW profile supports Canadian builds 15016191 and 14743720 as described
+above. The older 2024 `jarvis` uses a different project. The script checks these
+values and stops on a mismatch. Do not edit the profiles to bypass a mismatch.
 
 **Both active slots have successful unlock and root results on the supported
 US firmware.** The project maintainer confirmed successful community slot-A

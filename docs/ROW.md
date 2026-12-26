@@ -3,23 +3,30 @@
 The Canada/ROW addition comes from [kushmint's PR #4](https://github.com/openensemble/onn-4k-pro-2026-unlock-root/pull/4)
 and [network DSU report in issue #5](https://github.com/openensemble/onn-4k-pro-2026-unlock-root/issues/5).
 The contributor reports successful unlock, USB fastboot root and network DSU
-root on slot A. The guide supports both root methods for this exact identity:
+root on slot A. The guide supports both root methods for these exact identities:
 
-| Field | Canada/ROW value |
-| --- | --- |
-| Hardware serial prefix | `JCA` |
-| Device property | `jarvis2` |
-| Fingerprint | `onn/jarvis2_row/jarvis2:14/URO3.260203.009.A2/15016191:user/release-keys` |
-| Bootloader | `01.01.260304.134947` |
-| Userspace | ARM32, `armeabi-v7a` |
-| Active slot A | `init_boot_a`, `/dev/block/mmcblk0p22`, 8 MiB |
-| Active slot B | `init_boot_b`, `/dev/block/mmcblk0p23`, 8 MiB |
+| Field | Canada/ROW 15016191 | Canada/ROW 14743720 |
+| --- | --- | --- |
+| Hardware serial prefix | `JCA` | `JCA` |
+| Device property | `jarvis2` | `jarvis2` |
+| Fingerprint | `onn/jarvis2_row/jarvis2:14/URO3.260203.009.A2/15016191:user/release-keys` | `onn/jarvis2_row/jarvis2:14/URO3.251229.011/14743720:user/release-keys` |
+| Bootloader | `01.01.260304.134947` | `01.01.260112.114954` |
+| Userspace | ARM32, `armeabi-v7a` | ARM32, `armeabi-v7a` |
+| Active slot A | `init_boot_a`, `/dev/block/mmcblk0p22`, 8 MiB | `init_boot_a`, `/dev/block/mmcblk0p22`, 8 MiB |
+| Active slot B | `init_boot_b`, `/dev/block/mmcblk0p23`, 8 MiB | `init_boot_b`, `/dev/block/mmcblk0p23`, 8 MiB |
+
+The two builds share the same DSU guest fingerprint
+(`onn/jarvis2_row/jarvis2:14/URO3.260203.035.A1/15640252:user/release-keys`), so the
+bootloader value is also required to tell them apart.
 
 Both active slots are accepted and remain bound throughout an operation. The
-reported ROW hardware result is on **slot A**; ROW slot B has not been separately
-confirmed on hardware. The successful US A/B results do not serve as ROW results.
-No command switches the active slot. These are contributor hardware reports;
-**we have not independently tested either Canadian method on hardware**.
+reported ROW hardware results are on **slot A**: kushmint reported unlock, USB
+fastboot root and network DSU root for 15016191, and the device owner completed
+the network DSU workflow, including unlock, on 14743720 on December 7, 2026. ROW
+slot B has not been separately confirmed on hardware. The successful US A/B
+results do not serve as ROW results. No command switches the active slot. The
+15016191 methods remain contributor reports that have **not been independently
+tested on hardware**.
 
 ## Use the Canadian menu
 
@@ -74,10 +81,16 @@ or reference Canadian factory `init_boot` hash in this release.
 
 Canadian Android reports a combined fingerprint while running that temporary
 system: `onn/jarvis2_row/jarvis2:14/URO3.260203.035.A1/15640252:user/release-keys`.
-The installer accepts that exact value only when Android reports a running DSU.
-It keeps the original Canadian fingerprint in the saved binding and still
-requires the same physical serial, Canadian bootloader and active slot. Returning
-to original Android requires the native 15016191 fingerprint again.
+Both Canadian builds report the same combined value, so the installer accepts it
+only together with the matching Canadian bootloader. It keeps the original
+Canadian fingerprint in the saved binding and still requires the same physical
+serial and active slot. Returning to original Android requires the native
+15016191 or 14743720 fingerprint again.
+
+The installer does not rely on `ro.gsid.image_running`: that property was not
+visible on the 14743720 DSU guest used for this fix. DSU state is read with
+`gsi_tool status`; the temporary root helper and the flash script, which run as
+root, also require `/metadata/gsi/dsu/booted` to contain `1`.
 
 Before flashing, the temporary root console hashes the active `init_boot`, copies
 all 8 MiB to the computer and checks the copy against that hash. The flasher

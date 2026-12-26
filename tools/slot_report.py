@@ -209,9 +209,13 @@ class Collector:
             self.report["properties"] = {key: values.get(key) or None for key in PROPERTIES}
             profiles = (self.profile, *self.profile.get("variants", {}).values())
             def firmware_matches(profile):
+                # ro.gsid.image_running was not visible on the 14743720 DSU
+                # guest, so it is not relied on. The pinned guest fingerprint
+                # and bootloader identify the profile; running state is reported
+                # separately.
                 return (values["ro.build.fingerprint"] == profile["fingerprint"]
                         or (profile.get("dsu_fingerprint") == values["ro.build.fingerprint"]
-                            and values.get("ro.gsid.image_running") == "1"))
+                            and values.get("ro.bootloader") == profile["bootloader"]))
             profile = next((p for p in profiles if firmware_matches(p)), self.profile)
             self.report["profile_comparison"] = {
                 "compared_profile": profile["id"],

@@ -18,7 +18,7 @@ class InterruptTests(unittest.TestCase):
                 root = Path(directory)
                 ready = root / "ready"
                 transport = root / "offline-transport"
-                transport.write_text("#!/usr/bin/python3\n" +
+                transport.write_text(f"#!{sys.executable}\n" +
                     "from pathlib import Path\nimport sys, time\n" +
                     "Path(" + repr(str(ready)) + ").write_text('ready')\n" +
                     "time.sleep(0.5)\n" +

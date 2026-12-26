@@ -12,7 +12,7 @@ case "$1" in --check-only|--write-once) ;; *) fail 'unknown action';; esac
 [ "$(getprop ro.bootloader)" = @@BOOTLOADER@@ ] || fail 'bootloader mismatch'
 [ "$(getprop ro.boot.slot_suffix)" = @@SLOT@@ ] || fail 'slot mismatch'
 [ "$(getprop ro.boot.flash.locked)" = 0 ] || fail 'locked'
-[ "$(getprop ro.gsid.image_running)" = 1 ] || fail 'DSU required'
+[ "$(cat /metadata/gsi/dsu/booted)" = 1 ] || fail 'DSU not running'
 [ "$(cat /proc/sys/kernel/random/boot_id)" = @@BOOT_ID@@ ] || fail 'boot changed'
 [ "$(cat /metadata/gsi/dsu/install_status)" = disabled ] || fail 'DSU still armed'
 [ "$(cat /metadata/gsi/dsu/one_shot_boot)" = 1 ] || fail 'single-use DSU required'

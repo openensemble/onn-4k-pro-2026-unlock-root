@@ -186,6 +186,7 @@ class SlotTests(unittest.TestCase):
             device = self.device(slot)
             device.props.update({"ro.boot.flash.locked": "1", "ro.boot.vbmeta.device_state": "locked",
                                  "ro.boot.verifiedbootstate": "green"})
+            device.dsu = "normal"
             with patch.object(o, "lock_state", side_effect=[(1, BOOT), (0, BOOT), (1, BOOT)]):
                 result = o.unlock(device, True)
                 self.assertEqual(result["binding"]["ro.boot.slot_suffix"], slot)

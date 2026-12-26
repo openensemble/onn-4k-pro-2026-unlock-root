@@ -19,6 +19,8 @@ from test_connection import FakeSession, OLD, NEW
 from test_slot_report import FakeADB, TARGET
 
 ROW = o.PROFILE["variants"]["jarvis2-row-15016191"]
+ROW_14743720 = o.PROFILE["variants"]["jarvis2-row-14743720"]
+ROWS = (ROW, ROW_14743720)
 BOOT = "11111111-2222-3333-4444-555555555555"
 
 
@@ -43,6 +45,8 @@ class Device(o.Device):
             return "\n".join(f"[{key}]: [{value}]" for key, value in self.props.items())
         if args == ("cat", "/proc/sys/kernel/random/boot_id"):
             return BOOT
+        if args == ("gsi_tool", "status"):
+            return "normal"
         raise AssertionError((label, args))
 
     def push_checked(self, source, remote):
@@ -72,7 +76,7 @@ class RegionalSupport(unittest.TestCase):
             self.addCleanup(guard.stop)
 
     def test_exact_regional_identities_and_partition_maps_for_both_slots(self):
-        for profile in (o.PROFILE, ROW):
+        for profile in (o.PROFILE, *ROWS):
             for slot, node in (("_a", "22"), ("_b", "23")):
                 with self.subTest(profile=profile["id"], slot=slot):
                     binding = o.validate_identity(props(slot, profile), unlocked=True)
@@ -96,13 +100,20 @@ class RegionalSupport(unittest.TestCase):
             o.slot_profile({"ro.boot.slot_suffix": "_a"})
 
     def test_row_profile_never_inherits_us_image_pins_or_root_verification(self):
-        self.assertTrue(ROW["dsu_root_supported"])
-        self.assertEqual(ROW["dsu_source_profile"], o.PROFILE["id"])
-        for key in ("ota_url", "ota_sha256", "init_boot_sha256", "root_stock_sha1", "dsu_partitions"):
-            self.assertNotIn(key, ROW)
-        for slot in ROW["slots"].values():
-            self.assertFalse(slot["root_method_hardware_verified"])
-        self.assertFalse(ROW["slots"]["_b"]["unlock_hardware_verified"])
+        for profile in ROWS:
+            with self.subTest(profile=profile["id"]):
+                self.assertTrue(profile["dsu_root_supported"])
+                self.assertEqual(profile["dsu_source_profile"], o.PROFILE["id"])
+                for key in ("ota_url", "ota_sha256", "init_boot_sha256", "root_stock_sha1", "dsu_partitions"):
+                    self.assertNotIn(key, profile)
+                for slot in profile["slots"].values():
+                    self.assertFalse(slot["root_method_hardware_verified"])
+                self.assertFalse(profile["slots"]["_b"]["unlock_hardware_verified"])
+        # December 7, 2026: network DSU workflow including unlock on slot A.
+        self.assertTrue(ROW_14743720["slots"]["_a"]["unlock_hardware_verified"])
+        self.assertTrue(ROW_14743720["slots"]["_a"]["dsu_root_hardware_reported"])
+        self.assertFalse(ROW_14743720["slots"]["_a"]["fastboot_root_hardware_reported"])
+        self.assertFalse(ROW_14743720["slots"]["_b"]["dsu_root_hardware_reported"])
 
     def test_status_saves_row_connection_and_reports_capabilities(self):
         for slot in ("_a", "_b"):
@@ -118,19 +129,21 @@ class RegionalSupport(unittest.TestCase):
                 self.assertEqual(device.calls, [])
 
     def test_row_reconnect_rejects_old_ip_other_device_and_preserves_binding(self):
-        for slot in ("_a", "_b"):
-            with self.subTest(slot=slot), patch.object(o.shutil, "which", return_value="fake-adb"):
-                values = props(slot)
-                session = FakeSession(self.work / slot, connected={OLD: "device", NEW: "device"},
-                                      properties={OLD: values, NEW: values})
-                device = o.Device(session, OLD, "fake-adb")
-                device.identify()
-                path = Path(connection.remember(device, "ROW fixture"))
-                session.properties[OLD] = {**values, "ro.serialno": "JCAOTHER"}
-                result = connection.reconnect(device, path)
-                self.assertEqual(result["target"], NEW)
-                self.assertEqual(connection.load(path)["binding"], o.validate_identity(values))
-                self.assertEqual((result["device_write_invocations"], result["reboot_invocations"]), (0, 0))
+        for profile in ROWS:
+            for slot in ("_a", "_b"):
+                with self.subTest(profile=profile["id"], slot=slot), patch.object(o.shutil, "which", return_value="fake-adb"):
+                    values = props(slot, profile)
+                    session = FakeSession(self.work / profile["id"] / slot,
+                                          connected={OLD: "device", NEW: "device"},
+                                          properties={OLD: values, NEW: values})
+                    device = o.Device(session, OLD, "fake-adb")
+                    device.identify()
+                    path = Path(connection.remember(device, "ROW fixture"))
+                    session.properties[OLD] = {**values, "ro.serialno": "JCAOTHER"}
+                    result = connection.reconnect(device, path)
+                    self.assertEqual(result["target"], NEW)
+                    self.assertEqual(connection.load(path)["binding"], o.validate_identity(values))
+                    self.assertEqual((result["device_write_invocations"], result["reboot_invocations"]), (0, 0))
 
     def test_unlock_uses_row_firmware_and_bound_active_slot_once(self):
         for slot in ("_a", "_b"):
@@ -275,22 +288,29 @@ class RegionalSupport(unittest.TestCase):
                 self.assertNotIn("JCA", json.dumps(report))
                 self.assertIn(props()["ro.serialno"], json.dumps(collector.records))
 
-    def test_diagnostic_accepts_combined_fingerprint_only_in_running_dsu(self):
-        for running in ("1", "0"):
-            fake = FakeADB(slot="_a", readable=True)
-            fake.values.update(props(), **{"ro.build.fingerprint": ROW["dsu_fingerprint"],
-                                           "ro.gsid.image_running": running})
-            collector = slot_report.Collector("fake-adb", TARGET, o.PROFILE)
-            with patch.object(slot_report.subprocess, "run", side_effect=fake):
-                report = collector.collect()
-            self.assertEqual(report["collection_status"], "complete")
-            comparison = report["profile_comparison"]
-            self.assertEqual(comparison["firmware_matches"], running == "1")
-            self.assertEqual(comparison["dsu_root_supported"], running == "1")
-            self.assertEqual(report["properties"]["ro.build.fingerprint"], ROW["dsu_fingerprint"])
-            if running == "1":
-                self.assertEqual(comparison["compared_profile"], ROW["id"])
-                self.assertIsNone(report["partitions"]["init_boot_a"]["sha256"]["matches_reference_stock_image"])
+    def test_diagnostic_identifies_shared_guest_fingerprint_by_bootloader(self):
+        for profile in ROWS:
+            for slot in ("_a", "_b"):
+                for bootloader, expected in ((profile["bootloader"], profile["id"]),
+                                             (o.PROFILE["bootloader"], o.PROFILE["id"])):
+                    with self.subTest(profile=profile["id"], slot=slot, bootloader=bootloader):
+                        fake = FakeADB(slot=slot, readable=True)
+                        fake.values.update(props(slot, profile), **{
+                            "ro.build.fingerprint": profile["dsu_fingerprint"],
+                            "ro.bootloader": bootloader})
+                        collector = slot_report.Collector("fake-adb", TARGET, o.PROFILE)
+                        with patch.object(slot_report.subprocess, "run", side_effect=fake):
+                            report = collector.collect()
+                        self.assertEqual(report["collection_status"], "complete")
+                        comparison = report["profile_comparison"]
+                        self.assertEqual(comparison["compared_profile"], expected)
+                        self.assertEqual(comparison["firmware_matches"], expected == profile["id"])
+                        self.assertEqual(comparison["dsu_root_supported"], expected == profile["id"])
+                        self.assertEqual(report["properties"]["ro.build.fingerprint"], profile["dsu_fingerprint"])
+                        self.assertEqual(report["dsu"]["value"], ["normal"])
+                        if expected == profile["id"]:
+                            self.assertIsNone(report["partitions"]["init_boot_" + slot[-1]]["sha256"][
+                                "matches_reference_stock_image"])
 
     def test_row_notices_attribute_dsu_report_and_testing_limits(self):
         for slot in ("_a", "_b"):

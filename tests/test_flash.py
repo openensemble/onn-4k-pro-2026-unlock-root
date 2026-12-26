@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -42,8 +43,9 @@ class FlashTests(unittest.TestCase):
                 "ro.serialno": profile["serial_prefixes"][0] + "123456",
                 "ro.build.fingerprint": profile.get("dsu_fingerprint", profile["fingerprint"]),
                 "ro.bootloader": profile["bootloader"], "ro.boot.slot_suffix": slot,
-                "ro.boot.flash.locked": "0", "ro.gsid.image_running": "1",
+                "ro.boot.flash.locked": "0",
                 "/proc/sys/kernel/random/boot_id": BOOT,
+                "/metadata/gsi/dsu/booted": "1",
                 "/metadata/gsi/dsu/install_status": "disabled", "/metadata/gsi/dsu/one_shot_boot": "1",
                 "/sys/class/block/mmcblk0p22/size": "16384",
                 "/sys/class/block/mmcblk0p23/size": "16384",
@@ -59,7 +61,9 @@ class FlashTests(unittest.TestCase):
             elif case == "wrong-bootloader":
                 values["ro.bootloader"] = "another-bootloader"
             elif case == "not-dsu":
-                values["ro.gsid.image_running"] = "0"
+                values["/metadata/gsi/dsu/booted"] = "0"
+            elif case == "booted-missing":
+                del values["/metadata/gsi/dsu/booted"]
             elif case == "wrong-mapping":
                 by_name.unlink()
                 by_name.symlink_to(inactive)
@@ -80,7 +84,7 @@ class FlashTests(unittest.TestCase):
                 attempt.mkdir()
             data = root / "values.json"
             data.write_text(json.dumps(values))
-            dispatch = '''#!/usr/bin/python3
+            dispatch = f'''#!{sys.executable}
 import json, os, sys
 from pathlib import Path
 name=Path(sys.argv[0]).name
@@ -97,7 +101,7 @@ else:
                 path.write_text(dispatch)
                 path.chmod(0o700)
             path = commands / "dd"
-            path.write_text('''#!/usr/bin/python3
+            path.write_text(f'''#!{sys.executable}
 import os, sys
 from pathlib import Path
 args=dict(arg.split('=',1) for arg in sys.argv[1:])
@@ -143,6 +147,11 @@ os.execv('/bin/dd', ['dd', *sys.argv[1:]])
                 self.assertEqual(result.stdout.strip(), "PREFLIGHT_VERIFIED")
                 self.assertEqual(digest(target), before)
                 self.assertFalse(attempt.exists())
+            elif case == "booted-missing":
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("DSU not running", result.stderr)
+                self.assertEqual(digest(target), before)
+                self.assertFalse(attempt.exists())
             elif case in ("partial-write", "readback-failure"):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertTrue((attempt / "attempt-consumed").is_file())
@@ -163,20 +172,21 @@ os.execv('/bin/dd', ['dd', *sys.argv[1:]])
         for slot in ("_a", "_b"):
             for case in ["success", "check-only", "wrong-unit", "wrong-slot", "wrong-firmware",
                          "wrong-mapping", "wrong-size", "size-unavailable", "changed-boot", "armed-dsu",
-                         "wrong-image", "changed-partition", "consumed", "partial-write", "readback-failure",
-                         "missing-action"]:
+                         "booted-missing", "wrong-image", "changed-partition", "consumed", "partial-write",
+                         "readback-failure", "missing-action"]:
                 with self.subTest(case=case, slot=slot):
                     self.exercise(case, slot)
 
     def test_canadian_guest_identity_and_snapshot_guards_on_both_slots(self):
-        profile = o.PROFILE["variants"]["jarvis2-row-15016191"]
-        for slot in ("_a", "_b"):
-            for case in ["success", "check-only", "wrong-unit", "wrong-slot", "wrong-firmware",
-                         "native-firmware", "wrong-bootloader", "not-dsu", "wrong-mapping", "wrong-size",
-                         "size-unavailable", "changed-boot", "armed-dsu", "wrong-image", "changed-partition",
-                         "consumed", "partial-write", "readback-failure", "missing-action"]:
-                with self.subTest(case=case, slot=slot):
-                    self.exercise(case, slot, profile)
+        for profile in o.PROFILE["variants"].values():
+            for slot in ("_a", "_b"):
+                for case in ["success", "check-only", "wrong-unit", "wrong-slot", "wrong-firmware",
+                             "native-firmware", "wrong-bootloader", "not-dsu", "booted-missing", "wrong-mapping",
+                             "wrong-size", "size-unavailable", "changed-boot", "armed-dsu", "wrong-image",
+                             "changed-partition", "consumed", "partial-write", "readback-failure",
+                             "missing-action"]:
+                    with self.subTest(profile=profile["id"], case=case, slot=slot):
+                        self.exercise(case, slot, profile)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ For the normal guided walkthrough, run `python3 onn2026.py` from the repository
 folder. You do not need to enter the commands below when using the guide.
 
 The network root and DSU commands support pinned **US 15640252** and
-**Canada/ROW 15016191** firmware. Canadian users should first read the
+**Canada/ROW 15016191 or 14743720** firmware. Canadian users should first read the
 [community report, combined DSU identity and backup limitations](ROW.md).
 The Canadian route uses the pinned US image source with a separately checked
 device snapshot. The optional Canadian USB method has its own instructions there.

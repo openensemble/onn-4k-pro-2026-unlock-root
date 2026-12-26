@@ -23,22 +23,28 @@ from test_row import ROW, props
 from test_slots import Android as SlotAndroid, BOOT, build_record, image_bytes, prepare_install
 
 
-def guest_props(slot="_a"):
-    return {**props(slot), "ro.build.fingerprint": ROW["dsu_fingerprint"], "ro.gsid.image_running": "1"}
+ROW_14743720 = o.PROFILE["variants"]["jarvis2-row-14743720"]
+ROW_PROFILES = (ROW, ROW_14743720)
+
+
+def guest_props(slot="_a", profile=ROW):
+    # ro.gsid.image_running is not relied on: it was not visible on the 14743720 guest.
+    return {**props(slot, profile), "ro.build.fingerprint": profile["dsu_fingerprint"]}
 
 
 def row_build(device):
+    profile = o.active_profile(device.binding)
     return {**build_record(device), "profile": o.slot_profile(device.binding)["id"],
-            "fingerprint": ROW["fingerprint"], "bootloader": ROW["bootloader"],
+            "fingerprint": profile["fingerprint"], "bootloader": profile["bootloader"],
             "source_profile": o.PROFILE["id"], "source_fingerprint": o.PROFILE["fingerprint"],
-            "dsu_fingerprint": ROW["dsu_fingerprint"]}
+            "dsu_fingerprint": profile["dsu_fingerprint"]}
 
 
 class Android(SlotAndroid):
     def __init__(self, work, slot, profile=ROW):
         super().__init__(work, slot)
         self.native_props = props(slot, profile)
-        self.props = {**self.native_props, "ro.gsid.image_running": "1",
+        self.props = {**self.native_props,
                       "ro.build.fingerprint": profile.get("dsu_fingerprint", profile["fingerprint"])}
         self.binding = None
         self.identify(unlocked=True)
@@ -104,43 +110,69 @@ class CanadianDsuTests(unittest.TestCase):
             guard.start()
             self.addCleanup(guard.stop)
 
-    def test_guest_identity_is_exact_requires_dsu_and_keeps_native_binding(self):
-        for slot in ("_a", "_b"):
-            values = guest_props(slot)
-            expected = o.validate_identity(props(slot), unlocked=True)
-            self.assertEqual(o.validate_identity(values, unlocked=True), expected)
-            self.assertEqual(values["ro.build.fingerprint"], ROW["dsu_fingerprint"])
-            for key, value in (("ro.gsid.image_running", "0"), ("ro.gsid.image_running", ""),
-                               ("ro.serialno", "JUSAOTHER"), ("ro.bootloader", o.PROFILE["bootloader"]),
-                               ("ro.build.fingerprint", o.PROFILE["fingerprint"]),
-                               ("ro.build.fingerprint", ROW["dsu_fingerprint"] + "-other"),
-                               ("ro.boot.slot_suffix", "_c")):
-                with self.subTest(slot=slot, key=key, value=value), self.assertRaises(o.Stop):
-                    o.validate_identity({**values, key: value}, unlocked=True)
-            with self.assertRaises(o.Stop):
-                o.validate_identity({key: value for key, value in values.items() if key != "ro.gsid.image_running"})
+    def test_guest_identity_is_exact_and_keeps_native_binding(self):
+        for profile in ROW_PROFILES:
+            for slot in ("_a", "_b"):
+                values = guest_props(slot, profile)
+                expected = o.validate_identity(props(slot, profile), unlocked=True)
+                with self.subTest(profile=profile["id"], slot=slot):
+                    self.assertNotIn("ro.gsid.image_running", values)
+                    self.assertEqual(o.validate_identity(values, unlocked=True), expected)
+                    self.assertEqual(values["ro.build.fingerprint"], profile["dsu_fingerprint"])
+                    for key, value in (("ro.serialno", "JUSAOTHER"),
+                                       ("ro.bootloader", "wrong"),
+                                       ("ro.bootloader", ""),
+                                       ("ro.build.fingerprint", o.PROFILE["fingerprint"]),
+                                       ("ro.build.fingerprint", profile["dsu_fingerprint"] + "-other"),
+                                       ("ro.boot.slot_suffix", "_c")):
+                        with self.subTest(key=key, value=value), self.assertRaises(o.Stop):
+                            o.validate_identity({**values, key: value}, unlocked=True)
+
+    def test_shared_guest_fingerprint_requires_the_pinned_bootloader(self):
+        for profile in ROW_PROFILES:
+            other = next(item for item in ROW_PROFILES if item is not profile)
+            with self.subTest(profile=profile["id"], other=other["id"]):
+                values = guest_props("_a", profile)
+                self.assertEqual(values["ro.build.fingerprint"], other["dsu_fingerprint"])
+                swapped = {**values, "ro.bootloader": other["bootloader"]}
+                self.assertEqual(o.validate_identity(swapped, unlocked=True)["ro.build.fingerprint"],
+                                 other["fingerprint"])
+                device = Android(self.work / ("bind-" + profile["id"]), "_a", profile)
+                device.props = swapped
+                with self.assertRaisesRegex(o.Stop, "differs from the saved binding"):
+                    device.identify(unlocked=True)
+
+    def test_running_guest_cannot_pass_original_firmware_guard(self):
+        for profile in (o.PROFILE, *ROW_PROFILES):
+            with self.subTest(profile=profile["id"]):
+                device = Android(self.work / profile["id"], "_a", profile)
+                with self.assertRaisesRegex(o.Stop, "original Android firmware|temporary system disabled"):
+                    o.require_original_firmware(device, unlocked=True)
 
     def test_reconnect_across_native_guest_and_native_with_changed_ip(self):
-        for slot in ("_a", "_b"):
-            with self.subTest(slot=slot), patch.object(o.shutil, "which", return_value="fake-adb"):
-                values = props(slot)
-                session = FakeSession(self.work / slot, connected={OLD: "device", NEW: "device"},
-                                      properties={OLD: values, NEW: values})
-                device = o.Device(session, OLD, "fake-adb")
-                device.identify()
-                path = Path(connection.remember(device))
-                binding = dict(device.binding)
-                session.properties[OLD] = {**values, "ro.serialno": "JCAOTHER"}
-                session.properties[NEW] = guest_props(slot)
-                self.assertEqual(connection.reconnect(device, path)["target"], NEW)
-                self.assertEqual(device.identify()["ro.build.fingerprint"], ROW["dsu_fingerprint"])
-                self.assertEqual(connection.load(path)["binding"], binding)
-                observed = connection.inspect(device, {NEW: "device"}, [NEW])
-                self.assertEqual(observed[0]["observed_fingerprint"], ROW["dsu_fingerprint"])
-                session.properties[NEW] = values
-                connection.reconnect(device, path)
-                self.assertEqual(device.identify()["ro.build.fingerprint"], ROW["fingerprint"])
-                self.assertEqual(connection.load(path)["binding"], binding)
+        for profile in ROW_PROFILES:
+            for slot in ("_a", "_b"):
+                with self.subTest(profile=profile["id"], slot=slot), patch.object(o.shutil, "which", return_value="fake-adb"):
+                    values = props(slot, profile)
+                    session = FakeSession(self.work / profile["id"] / slot,
+                                          connected={OLD: "device", NEW: "device"},
+                                          properties={OLD: values, NEW: values})
+                    device = o.Device(session, OLD, "fake-adb")
+                    device.identify()
+                    path = Path(connection.remember(device))
+                    binding = dict(device.binding)
+                    session.properties[OLD] = {**values, "ro.serialno": "JCAOTHER"}
+                    session.properties[NEW] = guest_props(slot, profile)
+                    self.assertEqual(connection.reconnect(device, path)["target"], NEW)
+                    self.assertEqual(device.identify()["ro.build.fingerprint"], profile["dsu_fingerprint"])
+                    self.assertEqual(connection.load(path)["binding"], binding)
+                    observed = connection.inspect(device, {NEW: "device"}, [NEW])
+                    self.assertEqual(observed[0]["observed_fingerprint"], profile["dsu_fingerprint"])
+                    self.assertNotEqual(observed[0].get("reason"), "Unsupported firmware or hardware profile")
+                    session.properties[NEW] = values
+                    connection.reconnect(device, path)
+                    self.assertEqual(device.identify()["ro.build.fingerprint"], profile["fingerprint"])
+                    self.assertEqual(connection.load(path)["binding"], binding)
 
     def test_guest_cannot_run_original_android_operations_even_with_normal_status(self):
         device = Android(self.work, "_a")
@@ -262,8 +294,9 @@ class CanadianDsuTests(unittest.TestCase):
                                 elif change == "slot":
                                     device.props["ro.boot.slot_suffix"] = "_b" if slot == "_a" else "_a"
                                 elif change == "guest":
-                                    device.props.update({"ro.gsid.image_running": "1",
-                                                         "ro.build.fingerprint": profile.get("dsu_fingerprint", profile["fingerprint"])})
+                                    device.dsu = "running\ninstalled\ndisabled"
+                                    device.props["ro.build.fingerprint"] = profile.get(
+                                        "dsu_fingerprint", profile["fingerprint"])
                                 elif change == "dsu-state":
                                     device.dsu = "running\ninstalled\ndisabled"
                                 elif change == "locked":
